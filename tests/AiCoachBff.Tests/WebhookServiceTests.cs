@@ -37,12 +37,63 @@ public sealed class WebhookServiceTests
         new(From: from, Id: id, Type: "text", Text: new InboundText(body));
 
     [Fact]
+    public async Task AudioConhecido_BaixaDaMetaEEnviaBase64ComCaption()
+    {
+        var ai = new Mock<IAiCoachClient>();
+        ai.Setup(c => c.LookupUserAsync("5541999998888", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LookupOutcome(123462, true, true));
+        ai.Setup(c => c.SendMessageAsync(
+                123462, "quero meu treino", It.IsAny<CancellationToken>(),
+                It.Is<string?>(value => value != null
+                    && value.StartsWith("data:audio/ogg;base64,", StringComparison.Ordinal))))
+            .ReturnsAsync("Entendi o áudio.");
+        var meta = new Mock<IMetaClient>();
+        meta.Setup(m => m.DownloadMediaAsync("audio-1", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new MediaDownload([0x4F, 0x67, 0x67, 0x53], "audio/ogg", null));
+        meta.Setup(m => m.SendTextAsync(It.IsAny<string>(), "Entendi o áudio.", It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
+        var service = Build(aiCoach: ai, meta: meta);
+        var message = new InboundMessage(
+            From: "5541999998888", Id: "wamid.audio", Type: "audio", Text: null!,
+            Audio: new InboundMedia("audio-1", "audio/ogg", "quero meu treino"));
+
+        await service.HandleAsync(message, null);
+
+        meta.Verify(m => m.DownloadMediaAsync("audio-1", It.IsAny<CancellationToken>()), Times.Once);
+        ai.Verify(c => c.SendMessageAsync(
+            123462, "quero meu treino", It.IsAny<CancellationToken>(),
+            It.Is<string?>(value => value != null && value.Contains("T2dnUw", StringComparison.Ordinal))), Times.Once);
+    }
+
+    [Fact]
+    public async Task ImagemDeDesconhecido_NaoBaixaNemChamaCoach()
+    {
+        var ai = new Mock<IAiCoachClient>();
+        ai.Setup(c => c.LookupUserAsync("5541999998888", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LookupOutcome(null, false, false));
+        ai.Setup(c => c.CreateLeadAsync(It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(77);
+        var meta = new Mock<IMetaClient>();
+        var service = Build(aiCoach: ai, meta: meta);
+        var message = new InboundMessage(
+            From: "5541999998888", Id: "wamid.image", Type: "image", Text: null!,
+            Image: new InboundMedia("image-1", "image/jpeg", "foto"));
+
+        await service.HandleAsync(message, null);
+
+        meta.Verify(m => m.DownloadMediaAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        ai.Verify(c => c.SendMessageAsync(
+            It.IsAny<int>(), It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<string?>()), Times.Never);
+        ai.Verify(c => c.CreateLeadAsync("5541999998888", null, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task UsuarioConhecido_EsperaCoach_EmDevolveTexto()
     {
         var ai = new Mock<IAiCoachClient>();
         ai.Setup(c => c.LookupUserAsync("5541999998888", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new AiCoachBff.Api.Services.LookupOutcome(123462, true, true));
-        ai.Setup(c => c.SendMessageAsync(123462, "oi", It.IsAny<CancellationToken>()))
+        ai.Setup(c => c.SendMessageAsync(123462, "oi", It.IsAny<CancellationToken>(), It.IsAny<string?>()))
             .ReturnsAsync("Bom te ver! Qual foi o treino hoje?");
 
         var meta = new Mock<IMetaClient>();
@@ -68,7 +119,7 @@ public sealed class WebhookServiceTests
         await service.HandleAsync(TextMessage(), profileName: "Eduardo");
 
         ai.Verify(c => c.CreateLeadAsync("5541999998888", "Eduardo", It.IsAny<CancellationToken>()), Times.Once);
-        ai.Verify(c => c.SendMessageAsync(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        ai.Verify(c => c.SendMessageAsync(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<string?>()), Times.Never);
         meta.Verify(m => m.SendTextAsync("5541999998888", "onboarding", It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -77,7 +128,7 @@ public sealed class WebhookServiceTests
     {
         var ai = new Mock<IAiCoachClient>();
         ai.Setup(c => c.LookupUserAsync("5541999998888", It.IsAny<CancellationToken>())).ReturnsAsync(new AiCoachBff.Api.Services.LookupOutcome(123462, true, true));
-        ai.Setup(c => c.SendMessageAsync(123462, "manda o pdf", It.IsAny<CancellationToken>()))
+        ai.Setup(c => c.SendMessageAsync(123462, "manda o pdf", It.IsAny<CancellationToken>(), It.IsAny<string?>()))
             .ReturnsAsync("PDF do cronograma pronto: /chat/media/media-f836 (válido por 24h).");
         ai.Setup(c => c.DownloadMediaAsync("media-f836", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new MediaDownload(new byte[] { 1, 2, 3 }, "application/pdf", "Cronograma.pdf"));
@@ -99,7 +150,7 @@ public sealed class WebhookServiceTests
     {
         var ai = new Mock<IAiCoachClient>();
         ai.Setup(c => c.LookupUserAsync("5541999998888", It.IsAny<CancellationToken>())).ReturnsAsync(new AiCoachBff.Api.Services.LookupOutcome(123462, true, true));
-        ai.Setup(c => c.SendMessageAsync(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+        ai.Setup(c => c.SendMessageAsync(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<string?>()))
             .ReturnsAsync("Foto registrada: /chat/media/media-foto-0001");
         ai.Setup(c => c.DownloadMediaAsync("media-foto-0001", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new MediaDownload(new byte[] { 9 }, "image/jpeg", "foto.jpg"));
@@ -121,7 +172,7 @@ public sealed class WebhookServiceTests
         var options = Default();
         var ai = new Mock<IAiCoachClient>();
         ai.Setup(c => c.LookupUserAsync("5541999998888", It.IsAny<CancellationToken>())).ReturnsAsync(new AiCoachBff.Api.Services.LookupOutcome(123462, true, true));
-        ai.Setup(c => c.SendMessageAsync(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+        ai.Setup(c => c.SendMessageAsync(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<string?>()))
             .ReturnsAsync("Segue: /chat/media/media-f836");
         ai.Setup(c => c.DownloadMediaAsync("media-f836", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new MediaDownload(new byte[] { 1 }, "application/pdf", null));
@@ -147,7 +198,7 @@ public sealed class WebhookServiceTests
         await service.HandleAsync(audio, profileName: null);
 
         meta.Verify(m => m.SendTextAsync("5541999998888", "não-entendi", It.IsAny<CancellationToken>()), Times.Once);
-        ai.Verify(c => c.SendMessageAsync(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        ai.Verify(c => c.SendMessageAsync(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<string?>()), Times.Never);
     }
 
     [Fact]
@@ -155,7 +206,7 @@ public sealed class WebhookServiceTests
     {
         var ai = new Mock<IAiCoachClient>();
         ai.Setup(c => c.LookupUserAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(new AiCoachBff.Api.Services.LookupOutcome(1, true, true));
-        ai.Setup(c => c.SendMessageAsync(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+        ai.Setup(c => c.SendMessageAsync(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<string?>()))
             .ReturnsAsync("ok");
         var meta = new Mock<IMetaClient>();
         var service = Build(aiCoach: ai, meta: meta);
@@ -171,7 +222,7 @@ public sealed class WebhookServiceTests
     {
         var ai = new Mock<IAiCoachClient>();
         ai.Setup(c => c.LookupUserAsync("5541999998888", It.IsAny<CancellationToken>())).ReturnsAsync(new AiCoachBff.Api.Services.LookupOutcome(123462, true, true));
-        ai.Setup(c => c.SendMessageAsync(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+        ai.Setup(c => c.SendMessageAsync(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<string?>()))
             .ThrowsAsync(new HttpRequestException("503"));
 
         var meta = new Mock<IMetaClient>();
@@ -206,7 +257,7 @@ public sealed class WebhookServiceTests
     {
         var ai = new Mock<IAiCoachClient>();
         ai.Setup(c => c.LookupUserAsync("5541999998888", It.IsAny<CancellationToken>())).ReturnsAsync(new AiCoachBff.Api.Services.LookupOutcome(123462, true, true));
-        ai.Setup(c => c.SendMessageAsync(123462, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+        ai.Setup(c => c.SendMessageAsync(123462, It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<string?>()))
             .ReturnsAsync("PDF do cronograma pronto: /chat/media/media-aaa (válido por 24h).\n\nRelatório de outubro pronto: /chat/media/media-bbb (válido por 24h).");
         ai.Setup(c => c.DownloadMediaAsync("media-aaa", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new MediaDownload(new byte[] { 1 }, "application/pdf", "Cronograma.pdf"));
@@ -236,7 +287,7 @@ public sealed class WebhookServiceTests
     {
         var ai = new Mock<IAiCoachClient>();
         ai.Setup(c => c.LookupUserAsync("5541999998888", It.IsAny<CancellationToken>())).ReturnsAsync(new AiCoachBff.Api.Services.LookupOutcome(123462, true, true));
-        ai.Setup(c => c.SendMessageAsync(123462, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+        ai.Setup(c => c.SendMessageAsync(123462, It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<string?>()))
             .ReturnsAsync("PDF do cronograma pronto: /chat/media/media-expirou (válido por 24h).");
         ai.Setup(c => c.DownloadMediaAsync("media-expirou", It.IsAny<CancellationToken>()))
             .ThrowsAsync(new HttpRequestException("404 expirado"));
@@ -257,7 +308,7 @@ public sealed class WebhookServiceTests
     {
         var ai = new Mock<IAiCoachClient>();
         ai.Setup(c => c.LookupUserAsync("5541999998888", It.IsAny<CancellationToken>())).ReturnsAsync(new AiCoachBff.Api.Services.LookupOutcome(123462, true, true));
-        ai.Setup(c => c.SendMessageAsync(123462, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+        ai.Setup(c => c.SendMessageAsync(123462, It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<string?>()))
             .ReturnsAsync("/chat/media/media-expirou");
         ai.Setup(c => c.DownloadMediaAsync("media-expirou", It.IsAny<CancellationToken>()))
             .ThrowsAsync(new HttpRequestException("404 expirado"));
@@ -278,7 +329,7 @@ public sealed class WebhookServiceTests
     {
         var ai = new Mock<IAiCoachClient>();
         ai.Setup(c => c.LookupUserAsync("5541999998888", It.IsAny<CancellationToken>())).ReturnsAsync(new AiCoachBff.Api.Services.LookupOutcome(123462, true, true));
-        ai.Setup(c => c.SendMessageAsync(123462, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+        ai.Setup(c => c.SendMessageAsync(123462, It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<string?>()))
             .ReturnsAsync(new string('x', 1300) + " /chat/media/media-f836 (válido por 24h).");
         ai.Setup(c => c.DownloadMediaAsync("media-f836", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new MediaDownload(new byte[] { 1 }, "application/pdf", "Relatorio.pdf"));
@@ -306,8 +357,8 @@ public sealed class WebhookServiceTests
         var maximo = 0;
         var ai = new Mock<IAiCoachClient>();
         ai.Setup(c => c.LookupUserAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(new AiCoachBff.Api.Services.LookupOutcome(10, true, true));
-        ai.Setup(c => c.SendMessageAsync(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .Returns(async (int _, string _, CancellationToken _) =>
+        ai.Setup(c => c.SendMessageAsync(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<string?>()))
+            .Returns(async (int _, string _, CancellationToken _, string? _) =>
             {
                 var n = Interlocked.Increment(ref ativos);
                 maximo = Math.Max(maximo, n);

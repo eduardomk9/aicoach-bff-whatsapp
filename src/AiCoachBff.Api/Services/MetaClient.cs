@@ -19,6 +19,9 @@ public interface IMetaClient
 
     /// <summary>Sube bytes de mídia e devolve o media_id do Graph.</summary>
     Task<string> UploadMediaAsync(byte[] content, string contentType, CancellationToken cancellationToken);
+
+    /// <summary>Baixa mídia inbound pelo id do Graph, com limite de bytes.</summary>
+    Task<MediaDownload> DownloadMediaAsync(string mediaId, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -110,6 +113,83 @@ public sealed partial class MetaClient : IMetaClient
         var body = await response.Content.ReadFromJsonAsync<GraphMediaResponse>(Json(), cancellationToken);
         _logger.LogInformation("Upload de mídia ok ({Bytes} bytes, {Type}).", content.Length, contentType);
         return body?.Id ?? throw new InvalidOperationException("Graph não devolveu media_id no upload.");
+    }
+
+    private const int MaxInboundMediaBytes = 15 * 1024 * 1024;
+
+    public async Task<MediaDownload> DownloadMediaAsync(string mediaId, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(mediaId) || mediaId.Any(char.IsWhiteSpace))
+        {
+            throw new InvalidOperationException("Media id inválido.");
+        }
+
+        using var lookupRequest = new HttpRequestMessage(HttpMethod.Get,
+            $"https://graph.facebook.com/{_meta.ApiVersion}/{mediaId}");
+        lookupRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _meta.AccessToken);
+        using var lookupResponse = await _http.SendAsync(lookupRequest, cancellationToken);
+        lookupResponse.EnsureSuccessStatusCode();
+        using var lookup = await JsonDocument.ParseAsync(
+            await lookupResponse.Content.ReadAsStreamAsync(cancellationToken), cancellationToken: cancellationToken);
+        var url = lookup.RootElement.GetProperty("url").GetString();
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var mediaUri) || !AllowedMediaUri(mediaUri))
+        {
+            throw new InvalidOperationException("URL de mídia não confiável.");
+        }
+
+        var mime = lookup.RootElement.TryGetProperty("mime_type", out var mimeElement)
+            ? mimeElement.GetString() ?? "application/octet-stream"
+            : "application/octet-stream";
+        if (lookup.RootElement.TryGetProperty("file_size", out var sizeElement)
+            && sizeElement.TryGetInt64(out var declaredSize)
+            && declaredSize > MaxInboundMediaBytes)
+        {
+            throw new InvalidOperationException("Mídia acima do limite de 15 MB.");
+        }
+
+        using var mediaRequest = new HttpRequestMessage(HttpMethod.Get, mediaUri);
+        mediaRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _meta.AccessToken);
+        using var response = await _http.SendAsync(mediaRequest, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        if (response.Content.Headers.ContentLength > MaxInboundMediaBytes)
+        {
+            throw new InvalidOperationException("Mídia acima do limite de 15 MB.");
+        }
+
+        await using var source = await response.Content.ReadAsStreamAsync(cancellationToken);
+        using var target = new MemoryStream();
+        var buffer = new byte[32 * 1024];
+        while (true)
+        {
+            var read = await source.ReadAsync(buffer, cancellationToken);
+            if (read == 0)
+            {
+                break;
+            }
+
+            if (target.Length + read > MaxInboundMediaBytes)
+            {
+                throw new InvalidOperationException("Mídia acima do limite de 15 MB.");
+            }
+
+            target.Write(buffer, 0, read);
+        }
+
+        return new MediaDownload(target.ToArray(), mime, null);
+    }
+
+    private static bool AllowedMediaUri(Uri uri)
+    {
+        if (uri.Scheme != Uri.UriSchemeHttps)
+        {
+            return false;
+        }
+
+        var host = uri.Host.ToLowerInvariant();
+        return host.EndsWith(".facebook.com", StringComparison.Ordinal)
+            || host.EndsWith(".fbcdn.net", StringComparison.Ordinal)
+            || host.EndsWith(".fbsbx.com", StringComparison.Ordinal)
+            || host.EndsWith(".whatsapp.net", StringComparison.Ordinal);
     }
 
     /// <summary>

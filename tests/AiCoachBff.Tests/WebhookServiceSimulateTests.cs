@@ -47,7 +47,7 @@ public sealed class WebhookServiceSimulateTests
     {
         var ai = new Mock<IAiCoachClient>();
         ai.Setup(c => c.LookupUserAsync("5541999998888", It.IsAny<CancellationToken>())).ReturnsAsync(new AiCoachBff.Api.Services.LookupOutcome(123462, true, true));
-        ai.Setup(c => c.SendMessageAsync(123462, "oi", It.IsAny<CancellationToken>())).ReturnsAsync("Bom te ver! Qual foi o treino hoje?");
+        ai.Setup(c => c.SendMessageAsync(123462, "oi", It.IsAny<CancellationToken>(), It.IsAny<string?>())).ReturnsAsync("Bom te ver! Qual foi o treino hoje?");
         var meta = new Mock<IMetaClient>();
         var service = Build(aiCoach: ai, meta: meta, demo: Chave());
 
@@ -74,7 +74,7 @@ public sealed class WebhookServiceSimulateTests
 
         replies.Should().ContainSingle().Which.Should().BeOfType<Outbound.Text>()
             .Which.Body.Should().Be("cliente");
-        ai.Verify(c => c.SendMessageAsync(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        ai.Verify(c => c.SendMessageAsync(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<string?>()), Times.Never);
         ai.Verify(c => c.CreateLeadAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
         meta.VerifyNoOtherCalls();
     }
@@ -110,7 +110,7 @@ public sealed class WebhookServiceSimulateTests
         var replies = await service.SimulateAsync(Texto(), "Eduardo", CancellationToken.None);
 
         ai.Verify(c => c.CreateLeadAsync("5541999998888", "Eduardo", It.IsAny<CancellationToken>()), Times.Once);
-        ai.Verify(c => c.SendMessageAsync(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        ai.Verify(c => c.SendMessageAsync(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<string?>()), Times.Never);
         replies.Should().ContainSingle().Which.Should().BeOfType<Outbound.Text>()
             .Which.Body.Should().Be("onboarding");
     }
@@ -121,7 +121,7 @@ public sealed class WebhookServiceSimulateTests
         var bytes = new byte[] { 1, 2, 3 };
         var ai = new Mock<IAiCoachClient>();
         ai.Setup(c => c.LookupUserAsync("5541999998888", It.IsAny<CancellationToken>())).ReturnsAsync(new AiCoachBff.Api.Services.LookupOutcome(123462, true, true));
-        ai.Setup(c => c.SendMessageAsync(123462, "manda o pdf", It.IsAny<CancellationToken>()))
+        ai.Setup(c => c.SendMessageAsync(123462, "manda o pdf", It.IsAny<CancellationToken>(), It.IsAny<string?>()))
             .ReturnsAsync("PDF do cronograma pronto: /chat/media/media-f836 (válido por 24h).");
         ai.Setup(c => c.DownloadMediaAsync("media-f836", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new MediaDownload(bytes, "application/pdf", "Cronograma.pdf"));
@@ -145,7 +145,7 @@ public sealed class WebhookServiceSimulateTests
     {
         var ai = new Mock<IAiCoachClient>();
         ai.Setup(c => c.LookupUserAsync("5541999998888", It.IsAny<CancellationToken>())).ReturnsAsync(new AiCoachBff.Api.Services.LookupOutcome(123462, true, true));
-        ai.Setup(c => c.SendMessageAsync(123462, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+        ai.Setup(c => c.SendMessageAsync(123462, It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<string?>()))
             .ReturnsAsync("PDF do cronograma pronto: /chat/media/media-aaa (válido por 24h).\n\nRelatório de outubro pronto: /chat/media/media-bbb (válido por 24h).");
         ai.Setup(c => c.DownloadMediaAsync("media-aaa", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new MediaDownload(new byte[] { 1 }, "application/pdf", "Cronograma.pdf"));
@@ -168,7 +168,7 @@ public sealed class WebhookServiceSimulateTests
     {
         var ai = new Mock<IAiCoachClient>();
         ai.Setup(c => c.LookupUserAsync("5541999998888", It.IsAny<CancellationToken>())).ReturnsAsync(new AiCoachBff.Api.Services.LookupOutcome(123462, true, true));
-        ai.Setup(c => c.SendMessageAsync(123462, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+        ai.Setup(c => c.SendMessageAsync(123462, It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<string?>()))
             .ReturnsAsync("PDF do cronograma pronto: /chat/media/media-expirou (válido por 24h).");
         ai.Setup(c => c.DownloadMediaAsync("media-expirou", It.IsAny<CancellationToken>()))
             .ThrowsAsync(new HttpRequestException("404 expirado"));
@@ -187,7 +187,7 @@ public sealed class WebhookServiceSimulateTests
     {
         var ai = new Mock<IAiCoachClient>();
         ai.Setup(c => c.LookupUserAsync("5541999998888", It.IsAny<CancellationToken>())).ReturnsAsync(new AiCoachBff.Api.Services.LookupOutcome(123462, true, true));
-        ai.Setup(c => c.SendMessageAsync(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+        ai.Setup(c => c.SendMessageAsync(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<string?>()))
             .ThrowsAsync(new HttpRequestException("503"));
         var meta = new Mock<IMetaClient>();
         var service = Build(aiCoach: ai, meta: meta, demo: Chave());
@@ -226,7 +226,7 @@ public sealed class WebhookServiceSimulateTests
         // evictado e a reentrega da Meta geraria resposta DUPLA pro cliente.
         var ai = new Mock<IAiCoachClient>();
         ai.Setup(c => c.LookupUserAsync("5541888887777", It.IsAny<CancellationToken>())).ReturnsAsync(new AiCoachBff.Api.Services.LookupOutcome(7, true, true));
-        ai.Setup(c => c.SendMessageAsync(7, "oi", It.IsAny<CancellationToken>())).ReturnsAsync("coach responde");
+        ai.Setup(c => c.SendMessageAsync(7, "oi", It.IsAny<CancellationToken>(), It.IsAny<string?>())).ReturnsAsync("coach responde");
         ai.Setup(c => c.LookupUserAsync("5541999998888", It.IsAny<CancellationToken>())).ReturnsAsync(new AiCoachBff.Api.Services.LookupOutcome(null, false, false));
         ai.Setup(c => c.CreateLeadAsync("5541999998888", It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(9);
         var meta = new Mock<IMetaClient>();
@@ -249,8 +249,8 @@ public sealed class WebhookServiceSimulateTests
     {
         var ai = new Mock<IAiCoachClient>();
         ai.Setup(c => c.LookupUserAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(new AiCoachBff.Api.Services.LookupOutcome(10, true, true));
-        ai.Setup(c => c.SendMessageAsync(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .Returns(async (int _, string texto, CancellationToken _) =>
+        ai.Setup(c => c.SendMessageAsync(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<string?>()))
+            .Returns(async (int _, string texto, CancellationToken _, string? _) =>
             {
                 await Task.Delay(120);
                 return $"resp:{texto}";

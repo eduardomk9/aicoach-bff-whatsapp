@@ -21,7 +21,8 @@ public interface IAiCoachClient
     Task<int> CreateLeadAsync(string phone, string? name, CancellationToken cancellationToken);
 
     /// <summary>Espera o coach (LLM bloqueante, até BFF:MaxWaitSeconds) e devolve o texto do coach.</summary>
-    Task<string> SendMessageAsync(int userId, string message, CancellationToken cancellationToken);
+    Task<string> SendMessageAsync(
+        int userId, string message, CancellationToken cancellationToken, string? base64File = null);
 
     /// <summary>Baixa a mídia do link do chat (PDF do cronograma/relatório, foto da medida).</summary>
     Task<MediaDownload> DownloadMediaAsync(string mediaId, CancellationToken cancellationToken);
@@ -95,13 +96,20 @@ public sealed class AiCoachClient : IAiCoachClient
         return body?.Data?.LeadId ?? throw new InvalidOperationException("POST /users/leads sem LeadId na resposta.");
     }
 
-    public async Task<string> SendMessageAsync(int userId, string message, CancellationToken cancellationToken)
+    public async Task<string> SendMessageAsync(
+        int userId, string message, CancellationToken cancellationToken, string? base64File = null)
     {
         var token = await GetTokenAsync(cancellationToken);
         var client = _factory.CreateClient(ChatHttpClientName);
 
         // O contrato do send-message espera userId COMO STRING no JSON (régua da API).
-        var payload = new { userId = userId.ToString(), message, metadata = new { source = "whatsapp" } };
+        var payload = new
+        {
+            userId = userId.ToString(),
+            message,
+            base64File,
+            metadata = new { source = "whatsapp" },
+        };
         using var request = new HttpRequestMessage(HttpMethod.Post, "/chat/send-message")
         {
             Content = JsonContent.Create(payload, null, Json()),

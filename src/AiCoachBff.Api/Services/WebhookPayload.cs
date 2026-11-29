@@ -35,7 +35,14 @@ public sealed record InboundMessage(
     [property: JsonPropertyName("from")] string From,
     [property: JsonPropertyName("id")] string Id,
     [property: JsonPropertyName("type")] string? Type,
-    [property: JsonPropertyName("text")] InboundText Text);
+    [property: JsonPropertyName("text")] InboundText Text,
+    [property: JsonPropertyName("image")] InboundMedia? Image = null,
+    [property: JsonPropertyName("audio")] InboundMedia? Audio = null);
+
+public sealed record InboundMedia(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("mime_type")] string MimeType,
+    [property: JsonPropertyName("caption")] string? Caption = null);
 
 public sealed record InboundText(
     [property: JsonPropertyName("body")] string Body);

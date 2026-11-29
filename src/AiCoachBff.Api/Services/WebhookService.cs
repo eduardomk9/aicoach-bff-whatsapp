@@ -139,14 +139,37 @@ public sealed class WebhookService(
         var waId = PhoneNormalizer.Canonical(message.From);
         try
         {
-            if (!string.Equals(message.Type, "text", StringComparison.OrdinalIgnoreCase) || string.IsNullOrWhiteSpace(message.Text?.Body))
+            if (string.Equals(message.Type, "text", StringComparison.OrdinalIgnoreCase)
+                && !string.IsNullOrWhiteSpace(message.Text?.Body))
             {
-                logger.LogInformation("Mensagem {MessageId} sem texto (type={Type}).", message.Id, message.Type ?? "?");
+                await ReplyFromCoachAsync(waId, message.Text.Body, profileName, sink, cancellationToken);
+                return;
+            }
+
+            var media = string.Equals(message.Type, "image", StringComparison.OrdinalIgnoreCase)
+                ? message.Image
+                : string.Equals(message.Type, "audio", StringComparison.OrdinalIgnoreCase)
+                    ? message.Audio
+                    : null;
+            if (media is null || string.IsNullOrWhiteSpace(media.Id))
+            {
+                logger.LogInformation("Mensagem {MessageId} sem mídia suportada (type={Type}).", message.Id, message.Type ?? "?");
                 await sink.SendAsync(waId, new Outbound.Text(bff.NonTextMessage), cancellationToken);
                 return;
             }
 
-            await ReplyFromCoachAsync(waId, message.Text.Body, profileName, sink, cancellationToken);
+            // Lookup antes do download: desconhecido segue onboarding sem custo de mídia/IA.
+            var lookup = await aiCoach.LookupUserAsync(waId, cancellationToken);
+            if (!lookup.Known)
+            {
+                await ReplyFromCoachAsync(waId, media.Caption ?? string.Empty, profileName, sink, cancellationToken, lookup);
+                return;
+            }
+
+            var downloaded = await meta.DownloadMediaAsync(media.Id, cancellationToken);
+            var base64File = $"data:{downloaded.ContentType};base64,{Convert.ToBase64String(downloaded.Content)}";
+            await ReplyFromCoachAsync(
+                waId, media.Caption ?? string.Empty, profileName, sink, cancellationToken, lookup, base64File);
         }
         catch (OperationCanceledException)
         {
@@ -161,9 +184,16 @@ public sealed class WebhookService(
         }
     }
 
-    private async Task ReplyFromCoachAsync(string waId, string text, string? profileName, IOutboundSink sink, CancellationToken cancellationToken)
+    private async Task ReplyFromCoachAsync(
+        string waId,
+        string text,
+        string? profileName,
+        IOutboundSink sink,
+        CancellationToken cancellationToken,
+        LookupOutcome? lookup = null,
+        string? base64File = null)
     {
-        var lookup = await aiCoach.LookupUserAsync(waId, cancellationToken);
+        lookup ??= await aiCoach.LookupUserAsync(waId, cancellationToken);
         if (!lookup.Known)
         {
             // Gate de leads (R20 F3): cadastro provisório pendente de pagamento;
@@ -174,7 +204,7 @@ public sealed class WebhookService(
             return;
         }
 
-        var reply = await aiCoach.SendMessageAsync(lookup.UserId!.Value, text, cancellationToken);
+        var reply = await aiCoach.SendMessageAsync(lookup.UserId!.Value, text, cancellationToken, base64File);
 
         // Mídia nativa: o coach entrega PDF/foto com o link RELATIVO /chat/media/{id} —
         // baixa da API e entrega documento no WhatsApp (docs\whatsapp-pdf.md da API).
