@@ -15,7 +15,7 @@ namespace AiCoachBff.Api.Controllers;
 [ApiController]
 [Tags("Webhook")]
 public sealed class WebhookController(
-    WebhookService webhookService,
+    IInboundQueue inboundQueue,
     IOptions<MetaOptions> metaOptions,
     ILogger<WebhookController> logger) : ControllerBase
 {
@@ -88,8 +88,11 @@ public sealed class WebhookController(
                 var profileName = value.Contacts?.Length > 0 ? value.Contacts[0].Profile?.Name : null;
                 foreach (var message in messages)
                 {
-                    // Ack <10s: espera do LLM (~3min) NUNCA segura o HTTP — Task.
-                    webhookService.Enqueue(message, profileName);
+                    // R25: a mensagem crua ENFILEIRA antes de processar (flag ligada:
+                    // Storage Queue — a réplica pode morrer durante o turno, a mensagem
+                    // não some; falha de enqueue propagaria 5xx e a Meta re-entrega).
+                    // Flag desligada: o InlineInboundQueue roda o caminho de sempre em Task.
+                    await inboundQueue.EnqueueAsync(message, profileName, cancellationToken);
                 }
             }
         }

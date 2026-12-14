@@ -38,8 +38,10 @@ public sealed class WebhookService(
     /// de "e a dieta?" segundos depois — bate dentro da espera do coach, e dois
     /// send-message do MESMO userId em paralelo corrompem a sessão (insert duplicado,
     /// corpus fora de ordem, estado dos fluxos misturado). Um turno de cada vez, na ordem.
+    /// PUBLICO (R25): o InlineInboundQueue (flag da fila durável desligada) roda o MESMO
+    /// caminho que o Enqueue de sempre.
     /// </summary>
-    private async Task DeliveryAsync(InboundMessage message, string? profileName)
+    public async Task DeliveryAsync(InboundMessage message, string? profileName)
     {
         var gate = userGate.GetGate(PhoneNormalizer.Canonical(message.From));
         await gate.WaitAsync();

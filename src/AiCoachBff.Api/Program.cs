@@ -1,4 +1,5 @@
 using AiCoachBff.Api.Services;
+using Azure.Storage.Queues;
 using Microsoft.Extensions.Options;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -9,6 +10,7 @@ builder.Services.Configure<MetaOptions>(builder.Configuration.GetSection(MetaOpt
 builder.Services.Configure<AiCoachOptions>(builder.Configuration.GetSection(AiCoachOptions.Section));
 builder.Services.Configure<BffOptions>(builder.Configuration.GetSection(BffOptions.Section));
 builder.Services.Configure<DemoOptions>(builder.Configuration.GetSection(DemoOptions.Section));
+builder.Services.Configure<QueueOptions>(builder.Configuration.GetSection(QueueOptions.Section));
 
 // As options cruas para os construtores dos clients (o DI dos typed clients
 // não injeta IOptions — injeta a classe).
@@ -16,6 +18,7 @@ builder.Services.AddSingleton<MetaOptions>(sp => sp.GetRequiredService<IOptions<
 builder.Services.AddSingleton<AiCoachOptions>(sp => sp.GetRequiredService<IOptions<AiCoachOptions>>().Value);
 builder.Services.AddSingleton<BffOptions>(sp => sp.GetRequiredService<IOptions<BffOptions>>().Value);
 builder.Services.AddSingleton<DemoOptions>(sp => sp.GetRequiredService<IOptions<DemoOptions>>().Value);
+builder.Services.AddSingleton<QueueOptions>(sp => sp.GetRequiredService<IOptions<QueueOptions>>().Value);
 
 builder.Services.AddControllers();
 
@@ -53,6 +56,26 @@ builder.Services.AddSingleton<DemoLimiter>();
 builder.Services.AddScoped<IAiCoachClient, AiCoachClient>();
 builder.Services.AddScoped<WebhookService>();
 
+// R25 — fila durável do webhook (flag Queue:Enabled; default DESLIGADA = in-line igual
+// ao R20). Ligada: a porta enfileira ANTES de processar (Storage Queue; Azurite em dev)
+// e o worker consome com visibility-timeout, abandon com retry antes de park.
+var queueOptions = builder.Configuration.GetSection(QueueOptions.Section).Get<QueueOptions>() ?? new QueueOptions();
+if (queueOptions.Enabled && !string.IsNullOrWhiteSpace(queueOptions.ConnectionString))
+{
+    builder.Services.AddSingleton(_ => new QueueServiceClient(queueOptions.ConnectionString));
+    builder.Services.AddSingleton<IInboundQueueTransport>(sp =>
+        new StorageInboundQueueTransport(
+            sp.GetRequiredService<QueueServiceClient>(),
+            sp.GetRequiredService<QueueOptions>().QueueName));
+    builder.Services.AddSingleton<IInboundQueue, StorageInboundQueue>();
+    builder.Services.AddHostedService<InboundQueueWorker>();
+}
+else
+{
+    builder.Services.AddSingleton<IInboundQueue, InlineInboundQueue>();
+}
+
+
 var app = builder.Build();
 
 // Fail-closed (régua da Nuvem): fora de Development, a Meta SEM os 4 valores mata o boot
@@ -80,7 +103,15 @@ if (!app.Environment.IsDevelopment())
     // Chave do canal demo: se configurada, força mínima em Production (review R20).
     // Chave curta é enumerável; vazia segue fail-closed (canal nem existe) — só
     // rejeita chave FRACA configurada.
-    var demoOpts = app.Services.GetRequiredService<IOptions<DemoOptions>>().Value;
+    // R25 fila duravel: ligada SEM connection string = a porta morre no enqueue e a
+    // mensagem some (a Meta nao re-entrega 200) — fail-closed: nao sobe nem a meio.
+    var queueOpts = app.Services.GetRequiredService<IOptions<QueueOptions>>().Value;
+    if (queueOpts.Enabled && string.IsNullOrWhiteSpace(queueOpts.ConnectionString))
+    {
+        throw new InvalidOperationException("Queue:Enabled=true sem Queue:ConnectionString (Production) — o webhook enfileiraria e perderia a mensagem.");
+    }
+
+var demoOpts = app.Services.GetRequiredService<IOptions<DemoOptions>>().Value;
     if (!string.IsNullOrEmpty(demoOpts.AccessKey) && demoOpts.AccessKey.Length < 20)
     {
         throw new InvalidOperationException(

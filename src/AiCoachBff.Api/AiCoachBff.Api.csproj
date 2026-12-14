@@ -7,4 +7,10 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- R25 fila duravel: Storage Queue (Azurite em dev). Versao do cache local (mesma
+    familia de Azure.Storage.Blobs ja provada na API no R23). -->
+    <PackageReference Include="Azure.Storage.Queues" Version="12.21.0" />
+  </ItemGroup>
+
 </Project>

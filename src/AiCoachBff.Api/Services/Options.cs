@@ -80,3 +80,32 @@ public sealed class BffOptions
     public string FallbackErrorMessage { get; init; } =
         "Tive um problema pra pensar agora — tenta me mandar de novo em instantes, por favor! 🏋️";
 }
+
+/// <summary>Fila durável do webhook (R25 — Azure Storage Queue, Azurite em dev).
+/// Desligada (default) = o processamento in-line/background do R20 continua. Ligada em
+/// Production sem connection string = boot MORRE (fail-closed, régua do Program.cs).</summary>
+public sealed class QueueOptions
+{
+    public const string Section = "Queue";
+
+    /// <summary>Feature flag: ligada = webhook enfileira antes de processar e o worker consome.</summary>
+    public bool Enabled { get; init; }
+
+    /// <summary>Connection string da Storage Queue. NUNCA em arquivo versionado
+    /// (env / secretref Chave__Queue__ConnectionString).</summary>
+    public string ConnectionString { get; init; } = string.Empty;
+
+    /// <summary>Nome da fila.</summary>
+    public string QueueName { get; init; } = "webhook-inbound";
+
+    /// <summary>Visibility timeout do pop (segundos): cobre o turno inteiro — a espera do
+    /// coach vai a ~3min; abaixo disso outra réplica re-poparia a mensagem no meio.</summary>
+    public int VisibilityTimeoutSeconds { get; init; } = 600;
+
+    /// <summary>Tentativas (cumulativas, DequeueCount do Graph) antes do PARK.</summary>
+    public int MaxDequeueCount { get; init; } = 5;
+
+    /// <summary>Intervalo do poll (segundos) quando a fila vem vazia.</summary>
+    public int PollDelaySeconds { get; init; } = 2;
+}
+
