@@ -109,3 +109,20 @@ public sealed class QueueOptions
     public int PollDelaySeconds { get; init; } = 2;
 }
 
+/// <summary>POST /outbound/notify (R25): endpoint de notificação proativa para os jobs
+/// do Notifications (via API). NotifyToken é o Bearer service-to-service (o MESMO
+/// segredo configurado na API); vazio = endpoint INEXISTENTE (fail-closed, régua demo).
+/// DryRun=true (default, padrão R22) = NENHUMA chamada à Meta REAL — despacho só em log.
+/// </summary>
+public sealed class OutboundOptions
+{
+    public const string Section = "Outbound";
+
+    /// <summary>Bearer exigido no Authorization. Vazio = canal desligado (404).</summary>
+    public string NotifyToken { get; init; } = string.Empty;
+
+    /// <summary>True (default) = dry-run: nunca fala com o Graph da Meta (dev/teste).
+    /// Sobe pra nuvem só com flag explícita e token real configurado.</summary>
+    public bool DryRun { get; init; } = true;
+}
+

@@ -11,6 +11,7 @@ builder.Services.Configure<AiCoachOptions>(builder.Configuration.GetSection(AiCo
 builder.Services.Configure<BffOptions>(builder.Configuration.GetSection(BffOptions.Section));
 builder.Services.Configure<DemoOptions>(builder.Configuration.GetSection(DemoOptions.Section));
 builder.Services.Configure<QueueOptions>(builder.Configuration.GetSection(QueueOptions.Section));
+builder.Services.Configure<OutboundOptions>(builder.Configuration.GetSection(OutboundOptions.Section));
 
 // As options cruas para os construtores dos clients (o DI dos typed clients
 // não injeta IOptions — injeta a classe).
@@ -19,6 +20,7 @@ builder.Services.AddSingleton<AiCoachOptions>(sp => sp.GetRequiredService<IOptio
 builder.Services.AddSingleton<BffOptions>(sp => sp.GetRequiredService<IOptions<BffOptions>>().Value);
 builder.Services.AddSingleton<DemoOptions>(sp => sp.GetRequiredService<IOptions<DemoOptions>>().Value);
 builder.Services.AddSingleton<QueueOptions>(sp => sp.GetRequiredService<IOptions<QueueOptions>>().Value);
+builder.Services.AddSingleton<OutboundOptions>(sp => sp.GetRequiredService<IOptions<OutboundOptions>>().Value);
 
 builder.Services.AddControllers();
 
@@ -75,6 +77,19 @@ else
     builder.Services.AddSingleton<IInboundQueue, InlineInboundQueue>();
 }
 
+
+// R25 — canal do /outbound/notify: DryRun (default, padrão R22) NUNCA fala com a Meta
+// real; a troca é CONFIG (Outbound:DryRun=false), nunca código. SCOPED: o canal real
+// fala IMetaClient, que é scoped (singleton resolveria scoped = validação do provider
+// derruba o boot).
+if ((builder.Configuration.GetSection(OutboundOptions.Section).Get<OutboundOptions>() ?? new OutboundOptions()).DryRun)
+{
+    builder.Services.AddScoped<IOutboundNotifyChannel, DryRunNotifyChannel>();
+}
+else
+{
+    builder.Services.AddScoped<IOutboundNotifyChannel, MetaNotifyChannel>();
+}
 
 var app = builder.Build();
 

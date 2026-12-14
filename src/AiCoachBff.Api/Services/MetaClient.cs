@@ -22,6 +22,11 @@ public interface IMetaClient
 
     /// <summary>Baixa mídia inbound pelo id do Graph, com limite de bytes.</summary>
     Task<MediaDownload> DownloadMediaAsync(string mediaId, CancellationToken cancellationToken);
+
+    /// <summary>Mensagem de TEMPLATE pré-aprovada (R25 — FORA da janela de 24h: é o
+    /// único caminho que o Graph aceita lá fora). params entram no body como parâmetros
+    /// de TEXTO, na ordem definida pela template publicada.</summary>
+    Task SendTemplateAsync(string waId, string templateName, string language, string[]? parameters, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -92,6 +97,28 @@ public sealed partial class MetaClient : IMetaClient
             ? new { id = mediaId }
             : new { id = mediaId, caption = cap };
         var payload = new { messaging_product = "whatsapp", to = waId, type = "image", image };
+        await PostJsonAsync(payload, cancellationToken);
+    }
+
+    public async Task SendTemplateAsync(string waId, string templateName, string language, string[]? parameters, CancellationToken cancellationToken)
+    {
+        // Parâmetros TEXT na ordem da template publicada (o BFF tem zero semântica:
+        // name/language/params são valores opacos do chamador — Notifications).
+        object[]? componentes = parameters is { Length: > 0 }
+            ? new object[]
+            {
+                new
+                {
+                    type = "body",
+                    parameters = parameters.Select(p => new { type = "text", text = p }).ToArray(),
+                },
+            }
+            : null;
+
+        var template = componentes is null
+            ? (object)new { name = templateName, language = new { code = language } }
+            : new { name = templateName, language = new { code = language }, components = componentes };
+        var payload = new { messaging_product = "whatsapp", to = waId, type = "template", template };
         await PostJsonAsync(payload, cancellationToken);
     }
 
