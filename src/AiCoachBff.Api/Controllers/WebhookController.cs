@@ -64,7 +64,12 @@ public sealed class WebhookController(
         {
             // Payload não parseou: ack de qualquer forma (200 evita a Meta
             // re-entregar o mesmo pedaço ruim para sempre) + log pro operador.
-            logger.LogWarning(exception, "Webhook da Meta com body não-JSON ({Length} bytes): ack sem processar.", raw.Length);
+            // Lead = primeiros 120 chars crus: contém object/entry.id (o id da
+            // WABA), nunca conteúdo de usuário (a mensagem do usuário mora
+            // muito mais fundo no payload).
+            var lead = raw.Length > 120 ? raw[..120] : raw;
+            logger.LogWarning("Webhook da Meta com body não-JSON ({Length} bytes, lead={Lead}, motivo={ExMessage}) — ack sem processar.",
+                raw.Length, lead, exception.Message);
             return Ok("EVENT_RECEIVED");
         }
 
