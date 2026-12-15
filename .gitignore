@@ -20,3 +20,4 @@ Thumbs.db
 ## Credenciais (secret vive em secretref da Container App — NUNCA no git)
 .env*
 *.env
+.claude/
