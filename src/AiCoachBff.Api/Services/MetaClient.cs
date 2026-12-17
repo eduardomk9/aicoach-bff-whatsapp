@@ -292,5 +292,7 @@ public sealed partial class MetaClient : IMetaClient
         }
     }
 
-    private sealed record GraphMediaResponse(string Id);
+    // O Graph devolve {"id":"..."} em minúsculo e o Json() é case-sensitive (sem policy):
+    // sem o nome explícito o Id vinha null e TODA entrega de PDF/imagem degradava pra texto.
+    private sealed record GraphMediaResponse([property: System.Text.Json.Serialization.JsonPropertyName("id")] string? Id);
 }

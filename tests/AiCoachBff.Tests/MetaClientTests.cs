@@ -80,4 +80,34 @@ public sealed class MetaClientTests
         string.Concat(blocos).Should().Be(body);
         blocos[1].StartsWith(Emoji()).Should().BeTrue();
     }
+
+    /// <summary>Repro 17/12 (PDF do Edu): o Graph responde 200 {"id":"..."} minúsculo — o
+    /// upload tem que devolver esse id (antes vinha null e a entrega degradava pra texto).</summary>
+    [Fact]
+    public async Task UploadMedia_RespostaRealDoGraph_DevolveOId()
+    {
+        var handler = new StubHandler("{\"id\":\"1234567890\"}");
+        var client = new MetaClient(new HttpClient(handler),
+            new MetaOptions { PhoneNumberId = "PNID", AccessToken = "t" },
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<MetaClient>.Instance);
+
+        var id = await client.UploadMediaAsync([1, 2, 3], "application/pdf", CancellationToken.None);
+
+        id.Should().Be("1234567890");
+        handler.LastUri!.AbsolutePath.Should().EndWith("/PNID/media");
+    }
+
+    private sealed class StubHandler(string body) : HttpMessageHandler
+    {
+        public Uri? LastUri { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            LastUri = request.RequestUri;
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new StringContent(body, Encoding.UTF8, "application/json"),
+            });
+        }
+    }
 }
